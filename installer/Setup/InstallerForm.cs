@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
-using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -12,31 +11,40 @@ namespace TpmtSetup
 {
     internal sealed class InstallerForm : Form
     {
+        private const int ContentWidth = 564;
+
         private readonly SetupLog _log;
         private readonly InstallOptions _options = new InstallOptions();
         private readonly List<Panel> _pages = new List<Panel>();
 
-        private SidebarPanel _sidebar;
+        private StepSidebar _sidebar;
         private Panel _contentHost;
         private RoundedButton _btnNext;
         private RoundedButton _btnBack;
-        private RoundedButton _btnCancel;
         private Label _lblFooterNote;
 
-        private TextBox _txtPath;
-        private CheckBox _chkDesktop;
-        private CheckBox _chkService;
-        private CheckBox _chkLaunch;
-        private CheckBox _chkLicense;
+        private RoundedTextField _txtPath;
+        private ToggleSwitch _chkDesktop;
+        private ToggleSwitch _chkService;
+        private ToggleSwitch _chkLaunch;
+        private AppleCheckBox _chkLicense;
+        private NoticeBar _noticeInstalled;
+        private Label _lblOptionsNote;
+        private Label _lblOptionsHint;
 
-        private AccentProgressBar _progress;
+        private AppleProgressBar _progress;
         private Label _lblStage;
+        private Label _lblPercent;
         private TextBox _txtLog;
-        private Label _lblInstalled;
+        private CardPanel _logCard;
+        private NoticeBar _progressHint;
+        private LinkLabel _lnkDetails;
+
         private Label _lblFinishPath;
         private Label _lblFinishService;
+        private Label _lblFinishVersion;
         private Label _lblFinishWarnings;
-        private CheckBox _chkFinishLaunch;
+        private ToggleSwitch _chkFinishLaunch;
 
         private int _step;
         private bool _installing;
@@ -45,47 +53,50 @@ namespace TpmtSetup
         private bool _succeeded;
         private bool _launchAfter;
         private bool _removePartialOnCancel;
-        private string _installedDir;
+        private bool _allowClose;
+        private bool _logExpanded;
 
         public InstallerForm(SetupLog log)
         {
             _log = log;
             SuspendLayout();
 
-            Text = AppInfo.ProductName + " " + AppInfo.Version + " · 安装程序";
-            ClientSize = new Size(820, 580);
+            Text = "TPMT 安装程序";
+            ClientSize = new Size(900, 620);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.White;
-            Font = Theme.UiFont(9F);
+            Font = Theme.UiFont(9.5F);
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
+            KeyPreview = true;
             Icon = Branding.AppIcon();
 
-            _sidebar = new SidebarPanel();
+            _sidebar = new StepSidebar();
 
             Panel right = new Panel();
             right.Dock = DockStyle.Fill;
             right.BackColor = Color.White;
-            Controls.Add(right);
-            Controls.Add(_sidebar);
 
             _contentHost = new Panel();
             _contentHost.Dock = DockStyle.Fill;
             _contentHost.BackColor = Color.White;
-            _contentHost.Padding = new Padding(44, 32, 44, 10);
+            _contentHost.Padding = new Padding(48, 36, 48, 12);
             right.Controls.Add(_contentHost);
 
             Panel footer = new Panel();
             footer.Dock = DockStyle.Bottom;
-            footer.Height = 74;
+            footer.Height = 76;
             footer.BackColor = Color.White;
             footer.Paint += delegate(object sender, PaintEventArgs e)
             {
-                using (Pen pen = new Pen(Theme.Line)) e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
+                using (Pen pen = new Pen(Theme.Separator)) e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
             };
             right.Controls.Add(footer);
+
+            Controls.Add(right);
+            Controls.Add(_sidebar);
 
             BuildFooter(footer);
             BuildWelcomePage();
@@ -98,16 +109,17 @@ namespace TpmtSetup
                 ? AppInfo.InstalledDir
                 : AppInfo.DefaultInstallDir;
 
-            _installedDir = AppInfo.InstalledDir;
             if (AppInfo.IsInstalled)
             {
-                _lblInstalled.Text = "检测到已安装的 " + AppInfo.ProductName + " " + AppInfo.InstalledVersion +
-                                    "，安装将覆盖升级并保留现有设置。";
-                _lblInstalled.Visible = true;
+                _noticeInstalled.Message = "检测到已安装的 " + AppInfo.ProductName + " " +
+                                           (AppInfo.InstalledVersion ?? AppInfo.Version) +
+                                           "，将覆盖升级并保留现有设置。";
+                _noticeInstalled.Visible = true;
+                _lblOptionsNote.Location = new Point(0, 442);
+                _lblOptionsHint.Location = new Point(0, 466);
             }
 
             AcceptButton = _btnNext;
-            CancelButton = _btnCancel;
             Go(0);
 
             ResumeLayout(false);
@@ -120,42 +132,38 @@ namespace TpmtSetup
         {
             _lblFooterNote = new Label();
             _lblFooterNote.Text = "© 2026 TPMT Project · MIT License";
-            _lblFooterNote.Font = Theme.UiFont(8F);
-            _lblFooterNote.ForeColor = Color.FromArgb(150, 157, 174);
+            _lblFooterNote.Font = Theme.UiFont(8.5F);
+            _lblFooterNote.ForeColor = Theme.Tertiary;
             _lblFooterNote.AutoSize = true;
-            _lblFooterNote.Location = new Point(44, 29);
+            _lblFooterNote.Location = new Point(48, 31);
+            _lblFooterNote.BackColor = Color.White;
             footer.Controls.Add(_lblFooterNote);
 
             FlowLayoutPanel flow = new FlowLayoutPanel();
             flow.Dock = DockStyle.Right;
-            flow.Width = 390;
+            flow.Width = 286;
             flow.FlowDirection = FlowDirection.RightToLeft;
             flow.WrapContents = false;
             flow.BackColor = Color.Transparent;
-            flow.Padding = new Padding(0, 19, 40, 0);
+            flow.Padding = new Padding(0, 18, 48, 0);
             footer.Controls.Add(flow);
 
             _btnNext = new RoundedButton();
-            _btnNext.Primary = true;
-            _btnNext.Text = "下一步";
-            _btnNext.Size = new Size(104, 36);
-            _btnNext.Margin = new Padding(10, 0, 0, 0);
+            _btnNext.Kind = ButtonKind.Primary;
+            _btnNext.Text = "继续";
+            _btnNext.Size = new Size(120, 40);
+            _btnNext.Margin = new Padding(0);
             _btnNext.Click += delegate { OnNext(); };
             flow.Controls.Add(_btnNext);
 
             _btnBack = new RoundedButton();
-            _btnBack.Text = "上一步";
-            _btnBack.Size = new Size(92, 36);
+            _btnBack.Kind = ButtonKind.Secondary;
+            _btnBack.Text = "返回";
+            _btnBack.Size = new Size(100, 40);
             _btnBack.Margin = new Padding(10, 0, 0, 0);
+            _btnBack.Visible = false;
             _btnBack.Click += delegate { OnBack(); };
             flow.Controls.Add(_btnBack);
-
-            _btnCancel = new RoundedButton();
-            _btnCancel.Text = "取消";
-            _btnCancel.Size = new Size(84, 36);
-            _btnCancel.Margin = new Padding(10, 0, 0, 0);
-            _btnCancel.Click += delegate { OnCancel(); };
-            flow.Controls.Add(_btnCancel);
         }
 
         private Panel CreatePage()
@@ -183,74 +191,65 @@ namespace TpmtSetup
             return label;
         }
 
-        private Label AddTitle(Control parent, string text)
+        private Label AddFixed(Control parent, string text, Font font, Color color, int x, int y, int width,
+            int height, ContentAlignment align, bool ellipsis)
         {
-            return AddText(parent, text, Theme.UiFont(19F, FontStyle.Bold), Theme.Text, 0, 0, 492);
+            Label label = new Label();
+            label.Text = text;
+            label.Font = font;
+            label.ForeColor = color;
+            label.AutoSize = false;
+            label.Size = new Size(width, height);
+            label.Location = new Point(x, y);
+            label.TextAlign = align;
+            label.AutoEllipsis = ellipsis;
+            label.BackColor = parent.BackColor;
+            parent.Controls.Add(label);
+            return label;
         }
 
-        private Label AddSubtitle(Control parent, string text, int y)
+        private void AddEyebrow(Panel page, int number)
         {
-            return AddText(parent, text, Theme.UiFont(9.5F), Theme.Muted, 0, y, 492);
+            AddText(page, "第 " + number + " 步，共 5 步", Theme.UiFont(8.5F, FontStyle.Bold), Theme.Secondary, 0, 0, ContentWidth);
         }
 
-        private void AddBullet(Control parent, int x, int y, string text)
+        private void AddTitle(Panel page, string text)
         {
-            Panel dot = new Panel();
-            dot.Size = new Size(6, 6);
-            dot.BackColor = Theme.Accent;
-            dot.Location = new Point(x, y + 6);
-            parent.Controls.Add(dot);
-
-            AddText(parent, text, Theme.UiFont(9F), Theme.Text, x + 16, y, 430);
+            AddText(page, text, Theme.UiFont(24F, FontStyle.Bold), Theme.Text, 0, 20, ContentWidth);
         }
 
-        private CheckBox AddCheck(Control parent, string text, int x, int y, bool selected)
+        private void AddSubtitle(Panel page, string text)
         {
-            CheckBox box = new CheckBox();
-            box.Text = text;
-            box.Font = Theme.UiFont(9F);
-            box.ForeColor = Theme.Text;
-            box.AutoSize = true;
-            box.Location = new Point(x, y);
-            box.Checked = selected;
-            box.BackColor = parent.BackColor;
-            box.FlatStyle = FlatStyle.System;
-            parent.Controls.Add(box);
-            return box;
+            AddText(page, text, Theme.UiFont(10.5F), Theme.Secondary, 0, 68, ContentWidth);
         }
 
-        private void BuildWelcomePage()
+        private void AddSectionLabel(Control parent, string text, int y)
         {
-            Panel page = CreatePage();
+            AddText(parent, text, Theme.UiFont(10F, FontStyle.Bold), Theme.Text, 0, y, ContentWidth);
+        }
 
-            AddTitle(page, "欢迎使用 TPMT");
-            AddSubtitle(page, AppInfo.ProductFullName + " · 版本 " + AppInfo.Version + " · Windows x64", 46);
-            AddText(page, "以 TrustedInstaller、SYSTEM 或任意进程的身份运行程序，并精确管理文件与文件夹的访问权限。",
-                Theme.UiFont(9.5F), Theme.Muted, 0, 82, 492);
-
-            ContentCard card = new ContentCard();
-            card.Location = new Point(0, 138);
-            card.Size = new Size(492, 178);
-            card.BackColor = Theme.Soft;
-            page.Controls.Add(card);
-
-            AddBullet(card, 20, 20, "一键以 TrustedInstaller / SYSTEM / 管理员身份启动程序");
-            AddBullet(card, 20, 52, "文件与文件夹 DACL 精确授权、所有者接管与继承恢复");
-            AddBullet(card, 20, 84, "LocalSystem 常驻代理服务，关闭界面后提权能力依然可用");
-            AddBullet(card, 20, 116, "运行日志与令牌诊断，所有操作可追溯");
-            AddText(card, "内置 .NET 8 运行时，无需另行安装。", Theme.UiFont(8F), Theme.Muted, 22, 148, 440);
-
-            AddText(page, "安装过程需要管理员权限。点击「下一步」选择安装位置并开始安装。",
-                Theme.UiFont(8.5F), Theme.Muted, 0, 338, 492);
-
-            LinkLabel homepage = new LinkLabel();
-            homepage.Text = "项目主页  " + AppInfo.Homepage;
-            homepage.Font = Theme.UiFont(8.5F);
-            homepage.LinkColor = Theme.Accent;
-            homepage.ActiveLinkColor = Theme.AccentHover;
-            homepage.AutoSize = true;
-            homepage.Location = new Point(0, 366);
-            homepage.LinkClicked += delegate
+        private LinkLabel AddLink(Control parent, string text, int x, int y, int width, bool centered)
+        {
+            LinkLabel link = new LinkLabel();
+            link.Text = text;
+            link.Font = Theme.UiFont(9.5F);
+            link.LinkColor = Theme.Accent;
+            link.ActiveLinkColor = Theme.AccentHover;
+            link.VisitedLinkColor = Theme.Accent;
+            link.LinkBehavior = LinkBehavior.HoverUnderline;
+            link.BackColor = parent.BackColor;
+            if (centered)
+            {
+                link.AutoSize = false;
+                link.Size = new Size(width, 20);
+                link.TextAlign = ContentAlignment.MiddleCenter;
+            }
+            else
+            {
+                link.AutoSize = true;
+            }
+            link.Location = new Point(x, y);
+            link.LinkClicked += delegate
             {
                 try
                 {
@@ -260,86 +259,157 @@ namespace TpmtSetup
                 {
                 }
             };
-            page.Controls.Add(homepage);
+            parent.Controls.Add(link);
+            return link;
+        }
+
+        private void BuildWelcomePage()
+        {
+            Panel page = CreatePage();
+
+            PictureBox logo = new PictureBox();
+            logo.Image = Branding.Logo;
+            logo.SizeMode = PictureBoxSizeMode.Zoom;
+            logo.Location = new Point(0, 0);
+            logo.Size = new Size(76, 76);
+            logo.BackColor = Color.White;
+            page.Controls.Add(logo);
+
+            AddText(page, "TPMT 安装程序", Theme.UiFont(8.5F, FontStyle.Bold), Theme.Secondary, 98, 2, 466);
+            AddText(page, "TPMT 权限管理工具", Theme.UiFont(24F, FontStyle.Bold), Theme.Text, 98, 18, 466);
+            AddText(page, "Trantor Permission Management Tool · 版本 " + AppInfo.Version,
+                Theme.UiFont(10.5F), Theme.Secondary, 98, 64, 466);
+
+            AddText(page,
+                "用与 NSudo 相同的方式复制高权限令牌，以 TrustedInstaller、SYSTEM 或任意进程身份运行程序，并精确管理文件访问权限。",
+                Theme.UiFont(10.5F), Theme.Secondary, 0, 100, ContentWidth);
+
+            CardPanel features = new CardPanel();
+            features.Location = new Point(0, 150);
+            features.Size = new Size(ContentWidth, 196);
+            page.Controls.Add(features);
+
+            features.Controls.Add(new FeatureRow(FeatureKind.Shield, "以 TrustedInstaller / SYSTEM 身份启动程序")
+            {
+                Location = new Point(20, 10),
+                Width = ContentWidth - 40
+            });
+            features.Controls.Add(new FeatureRow(FeatureKind.Folder, "精确设置文件与文件夹的访问权限")
+            {
+                Location = new Point(20, 52),
+                Width = ContentWidth - 40
+            });
+            features.Controls.Add(new FeatureRow(FeatureKind.Bolt, "LocalSystem 常驻代理，关闭界面后仍可提权")
+            {
+                Location = new Point(20, 94),
+                Width = ContentWidth - 40
+            });
+            features.Controls.Add(new FeatureRow(FeatureKind.Document, "记录令牌、命令行与退出码，操作可追溯")
+            {
+                Location = new Point(20, 136),
+                Width = ContentWidth - 40
+            });
+
+            AddText(page, "安装需要管理员权限 · 已内置 .NET 8 运行时，无需另行安装。",
+                Theme.UiFont(9F), Theme.Tertiary, 0, 362, ContentWidth);
+            AddLink(page, "项目主页  " + AppInfo.Homepage, 0, 388, ContentWidth, false);
+            AddText(page, "系统要求：Windows 10 1809+ / Windows 11 · x64",
+                Theme.UiFont(9F), Theme.Tertiary, 0, 414, ContentWidth);
         }
 
         private void BuildLicensePage()
         {
             Panel page = CreatePage();
+            AddEyebrow(page, 2);
             AddTitle(page, "许可协议");
-            AddSubtitle(page, "TPMT 以 MIT 许可证开源发布。请阅读以下条款后继续。", 46);
+            AddSubtitle(page, "TPMT 以 MIT 许可证开源发布。请阅读以下条款后继续。");
 
-            Panel box = new Panel();
-            box.Location = new Point(0, 84);
-            box.Size = new Size(492, 300);
-            box.BackColor = Theme.Soft;
-            box.Padding = new Padding(16, 14, 16, 14);
-            page.Controls.Add(box);
+            CardPanel card = new CardPanel();
+            card.Location = new Point(0, 96);
+            card.Size = new Size(ContentWidth, 312);
+            page.Controls.Add(card);
 
             TextBox text = new TextBox();
-            text.Dock = DockStyle.Fill;
-            text.BorderStyle = BorderStyle.None;
+            text.Location = new Point(20, 18);
+            text.Size = new Size(ContentWidth - 40, 276);
             text.Multiline = true;
             text.ReadOnly = true;
             text.WordWrap = true;
             text.ScrollBars = ScrollBars.Vertical;
-            text.BackColor = Theme.Soft;
-            text.ForeColor = Color.FromArgb(56, 64, 84);
-            text.Font = Theme.UiFont(8.5F);
+            text.BorderStyle = BorderStyle.None;
+            text.BackColor = Color.White;
+            text.ForeColor = Theme.Text;
+            text.Font = Theme.UiFont(10F);
             text.Text = LicenseText();
-            box.Controls.Add(text);
+            card.Controls.Add(text);
 
-            _chkLicense = AddCheck(page, "我已阅读并同意 MIT 许可证条款", 0, 400, true);
-            _chkLicense.Font = Theme.UiFont(9F);
+            AddFixed(page, "滚动文本框查看完整条款", Theme.UiFont(8.5F), Theme.Tertiary,
+                0, 414, ContentWidth, 14, ContentAlignment.MiddleRight, false);
+
+            _chkLicense = new AppleCheckBox();
+            _chkLicense.Text = "我已阅读并同意 MIT 许可证条款";
+            _chkLicense.Location = new Point(0, 432);
+            _chkLicense.Checked = true;
+            _chkLicense.AccessibleName = "我已阅读并同意 MIT 许可证条款";
+            page.Controls.Add(_chkLicense);
         }
 
         private static string LicenseText()
         {
-            return "MIT License\r\n\r\n" +
-                   "Copyright (c) 2026 TPMT Project\r\n\r\n" +
-                   "Permission is hereby granted, free of charge, to any person obtaining a copy\r\n" +
-                   "of this software and associated documentation files (the \"Software\"), to deal\r\n" +
-                   "in the Software without restriction, including without limitation the rights\r\n" +
-                   "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\r\n" +
-                   "copies of the Software, and to permit persons to whom the Software is\r\n" +
-                   "furnished to do so, subject to the following conditions:\r\n\r\n" +
-                   "The above copyright notice and this permission notice shall be included in all\r\n" +
-                   "copies or substantial portions of the Software.\r\n\r\n" +
-                   "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\r\n" +
-                   "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\r\n" +
-                   "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\r\n" +
-                   "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\r\n" +
-                   "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\r\n" +
-                   "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\r\n" +
-                   "SOFTWARE.\r\n\r\n" +
-                   "────────────────────────────\r\n\r\n" +
-                   "中文说明：你可以自由使用、修改和再分发本软件，但需保留版权声明与许可声明。\r\n" +
-                   "本软件按“现状”提供，作者不对使用后果承担责任。TPMT 具有极高系统权限，\r\n" +
-                   "请仅在你信任的环境中安装和使用。";
+            string[] lines = new string[]
+            {
+                "MIT License",
+                "",
+                "Copyright (c) 2026 TPMT Project",
+                "",
+                @"Permission is hereby granted, free of charge, to any person obtaining a copy",
+                @"of this software and associated documentation files (the ""Software""), to deal",
+                @"in the Software without restriction, including without limitation the rights",
+                @"to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+                @"copies of the Software, and to permit persons to whom the Software is",
+                @"furnished to do so, subject to the following conditions:",
+                "",
+                @"The above copyright notice and this permission notice shall be included in all",
+                @"copies or substantial portions of the Software.",
+                "",
+                @"THE SOFTWARE IS PROVIDED ""AS IS"", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR",
+                @"IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,",
+                @"FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
+                @"AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
+                @"LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
+                @"OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
+                @"SOFTWARE.",
+                "",
+                "────────────────────────────",
+                "",
+                "中文说明：你可以自由使用、修改和再分发本软件，但需保留版权声明与许可声明。",
+                "本软件按“现状”提供，作者不对使用后果承担责任。TPMT 具有极高系统权限，",
+                "请仅在你信任的环境中安装和使用。"
+            };
+            return string.Join(Environment.NewLine, lines);
         }
 
         private void BuildOptionsPage()
         {
             Panel page = CreatePage();
+            AddEyebrow(page, 3);
             AddTitle(page, "安装选项");
-            AddSubtitle(page, "选择 TPMT 的安装位置与附加组件。", 46);
+            AddSubtitle(page, "选择 TPMT 的安装位置与附加选项。");
+            AddSectionLabel(page, "安装位置", 96);
 
-            AddText(page, "安装位置", Theme.UiFont(9F, FontStyle.Bold), Theme.Text, 0, 88, 492);
-
-            _txtPath = new TextBox();
-            _txtPath.Location = new Point(0, 112);
-            _txtPath.Size = new Size(392, 30);
-            _txtPath.Font = Theme.UiFont(9.5F);
-            _txtPath.BorderStyle = BorderStyle.FixedSingle;
-            _txtPath.Multiline = true;
-            _txtPath.WordWrap = false;
-            _txtPath.Height = 30;
+            _txtPath = new RoundedTextField();
+            _txtPath.Location = new Point(0, 118);
+            _txtPath.Size = new Size(424, 44);
+            _txtPath.Text = AppInfo.DefaultInstallDir;
+            _txtPath.Inner.AccessibleName = "安装位置";
             page.Controls.Add(_txtPath);
 
             RoundedButton browse = new RoundedButton();
-            browse.Text = "浏览…";
-            browse.Size = new Size(84, 30);
-            browse.Location = new Point(408, 111);
+            browse.Kind = ButtonKind.Secondary;
+            browse.Text = "选择…";
+            browse.Size = new Size(128, 44);
+            browse.Location = new Point(436, 118);
+            browse.AccessibleName = "选择安装位置";
             browse.Click += delegate
             {
                 using (FolderBrowserDialog dialog = new FolderBrowserDialog())
@@ -353,56 +423,131 @@ namespace TpmtSetup
             };
             page.Controls.Add(browse);
 
-            _chkDesktop = AddCheck(page, "创建桌面快捷方式", 0, 162, true);
-            _chkService = AddCheck(page, "安装 LocalSystem 常驻代理服务（推荐）", 0, 194, true);
-            AddText(page, "服务用于以 SYSTEM / TrustedInstaller 身份启动程序；也可在首次运行时安装。",
-                Theme.UiFont(8F), Theme.Muted, 22, 220, 450);
-            _chkLaunch = AddCheck(page, "安装完成后启动 TPMT", 0, 250, true);
-
-            _lblInstalled = AddText(page, "", Theme.UiFont(8.5F), Color.FromArgb(196, 112, 24), 0, 292, 492);
-            _lblInstalled.Visible = false;
-
-            ContentCard card = new ContentCard();
-            card.Location = new Point(0, 326);
-            card.Size = new Size(492, 96);
-            card.BackColor = Theme.Soft;
+            CardPanel card = new CardPanel();
+            card.Location = new Point(0, 184);
+            card.Size = new Size(ContentWidth, 192);
             page.Controls.Add(card);
 
-            AddText(card, "安装程序将写入程序文件、开始菜单快捷方式与卸载信息。", Theme.UiFont(8.8F),
-                Theme.Text, 22, 20, 448);
-            AddText(card, "所需磁盘空间约 160 MB · 默认位置 " + AppInfo.DefaultInstallDir,
-                Theme.UiFont(8F), Theme.Muted, 22, 46, 448);
-            AddText(card, "卸载时可选择保留运行日志与个人设置。", Theme.UiFont(8F), Theme.Muted, 22, 66, 448);
+            _chkDesktop = new ToggleSwitch();
+            _chkDesktop.Checked = true;
+            AddOptionRow(card, 8, 56, "创建桌面快捷方式", "在桌面放置 TPMT 图标", _chkDesktop, null);
+
+            _chkService = new ToggleSwitch();
+            _chkService.Checked = true;
+            AddOptionRow(card, 66, 60, "安装常驻代理服务", "以 LocalSystem 运行，用于 TrustedInstaller / SYSTEM 提权",
+                _chkService, "推荐");
+
+            _chkLaunch = new ToggleSwitch();
+            _chkLaunch.Checked = true;
+            AddOptionRow(card, 128, 56, "安装完成后启动 TPMT", "安装结束后自动打开主程序", _chkLaunch, null);
+
+            _noticeInstalled = new NoticeBar();
+            _noticeInstalled.Tone = NoticeTone.Warning;
+            _noticeInstalled.Message = "检测到已安装的版本，将覆盖升级。";
+            _noticeInstalled.Location = new Point(0, 390);
+            _noticeInstalled.Size = new Size(ContentWidth, 40);
+            _noticeInstalled.Visible = false;
+            _noticeInstalled.AccessibleName = "已安装提示";
+            page.Controls.Add(_noticeInstalled);
+
+            _lblOptionsNote = AddText(page, "需要约 160 MB 磁盘空间 · 默认安装到 " + AppInfo.DefaultInstallDir,
+                Theme.UiFont(9F), Theme.Tertiary, 0, 392, ContentWidth);
+            _lblOptionsHint = AddText(page, "安装程序会创建开始菜单快捷方式，并注册标准卸载项。",
+                Theme.UiFont(8.5F), Theme.Tertiary, 0, 416, ContentWidth);
+        }
+
+        private void AddOptionRow(CardPanel card, int y, int height, string title, string subtitle,
+            ToggleSwitch toggle, string badgeText)
+        {
+            Font titleFont = Theme.UiFont(10.5F, FontStyle.Bold);
+            AddText(card, title, titleFont, Theme.Text, 20, y + 8, 400);
+
+            if (!string.IsNullOrEmpty(badgeText))
+            {
+                int titleWidth = TextRenderer.MeasureText(title, titleFont).Width;
+                TagBadge badge = new TagBadge();
+                badge.Text = badgeText;
+                badge.Location = new Point(20 + titleWidth + 12, y + 9);
+                badge.AccessibleName = badgeText;
+                card.Controls.Add(badge);
+            }
+
+            AddText(card, subtitle, Theme.UiFont(9F), Theme.Secondary, 20, y + 29, 420);
+
+            toggle.Location = new Point(card.Width - 20 - toggle.Width, y + (height - toggle.Height) / 2);
+            toggle.AccessibleName = title;
+            card.Controls.Add(toggle);
+
+            if (y + height < card.Height - 12)
+            {
+                Panel separator = new Panel();
+                separator.BackColor = Theme.Separator;
+                separator.Location = new Point(20, y + height);
+                separator.Size = new Size(card.Width - 40, 1);
+                card.Controls.Add(separator);
+            }
         }
 
         private void BuildProgressPage()
         {
             Panel page = CreatePage();
+            AddEyebrow(page, 4);
             AddTitle(page, "正在安装");
-            _lblStage = AddText(page, "准备中…", Theme.UiFont(9.5F), Theme.Muted, 0, 46, 492);
+            AddSubtitle(page, "正在释放程序文件并配置系统。");
 
-            _progress = new AccentProgressBar();
-            _progress.Location = new Point(0, 76);
-            _progress.Size = new Size(492, 8);
+            _lblStage = AddFixed(page, "准备中…", Theme.UiFont(10.5F), Theme.Secondary, 0, 96,
+                ContentWidth, 20, ContentAlignment.MiddleLeft, true);
+
+            _progress = new AppleProgressBar();
+            _progress.Location = new Point(0, 124);
+            _progress.Size = new Size(ContentWidth, 6);
             page.Controls.Add(_progress);
 
-            Panel box = new Panel();
-            box.Location = new Point(0, 100);
-            box.Size = new Size(492, 340);
-            box.BackColor = Theme.Soft;
-            box.Padding = new Padding(14, 12, 14, 12);
-            page.Controls.Add(box);
+            _lblPercent = AddFixed(page, "0%", Theme.UiFont(9F), Theme.Tertiary, 0, 136,
+                ContentWidth, 16, ContentAlignment.TopRight, false);
 
+            _lnkDetails = new LinkLabel();
+            _lnkDetails.Text = "\u25B8 显示详细信息";
+            _lnkDetails.Font = Theme.UiFont(9.5F);
+            _lnkDetails.LinkColor = Theme.Accent;
+            _lnkDetails.ActiveLinkColor = Theme.AccentHover;
+            _lnkDetails.VisitedLinkColor = Theme.Accent;
+            _lnkDetails.LinkBehavior = LinkBehavior.HoverUnderline;
+            _lnkDetails.AutoSize = true;
+            _lnkDetails.Location = new Point(0, 162);
+            _lnkDetails.BackColor = Color.White;
+            _lnkDetails.LinkClicked += delegate { SetDetailsExpanded(!_logExpanded); };
+            page.Controls.Add(_lnkDetails);
+
+            _progressHint = new NoticeBar();
+            _progressHint.Tone = NoticeTone.Info;
+            _progressHint.Message = "安装程序正在写入程序文件与快捷方式，请勿关闭此窗口。";
+            _progressHint.Location = new Point(0, 194);
+            _progressHint.Size = new Size(ContentWidth, 40);
+            _progressHint.AccessibleName = "安装提示";
+            page.Controls.Add(_progressHint);
+
+            _logCard = new CardPanel();
+            _logCard.Location = new Point(0, 194);
+            _logCard.Size = new Size(ContentWidth, 252);
+            _logCard.Visible = false;
+            page.Controls.Add(_logCard);
+
+            AddText(_logCard, "安装日志", Theme.UiFont(9F, FontStyle.Bold), Theme.Text, 18, 12, 520);
             _txtLog = new TextBox();
-            _txtLog.Dock = DockStyle.Fill;
+            _txtLog.Location = new Point(18, 36);
+            _txtLog.Size = new Size(ContentWidth - 36, 198);
             _txtLog.Multiline = true;
             _txtLog.ReadOnly = true;
             _txtLog.ScrollBars = ScrollBars.Vertical;
             _txtLog.BorderStyle = BorderStyle.None;
-            _txtLog.BackColor = Theme.Soft;
-            _txtLog.ForeColor = Color.FromArgb(72, 80, 100);
-            _txtLog.Font = Theme.UiFont(8.5F);
-            box.Controls.Add(_txtLog);
+            _txtLog.BackColor = Color.White;
+            _txtLog.ForeColor = Theme.Secondary;
+            _txtLog.Font = Theme.UiFont(9F);
+            _logCard.Controls.Add(_txtLog);
+
+            AddFixed(page, "日志文件：" + _log.FilePath, Theme.UiFont(8.5F), Theme.Tertiary,
+                0, 458, ContentWidth, 16, ContentAlignment.MiddleLeft, true);
         }
 
         private void BuildFinishPage()
@@ -410,59 +555,52 @@ namespace TpmtSetup
             Panel page = CreatePage();
 
             SuccessMark mark = new SuccessMark();
-            mark.Location = new Point(0, 4);
+            mark.Location = new Point((ContentWidth - mark.Width) / 2, 0);
+            mark.Size = new Size(64, 64);
             page.Controls.Add(mark);
 
-            Label title = new Label();
-            title.Text = "安装完成";
-            title.Font = Theme.UiFont(19F, FontStyle.Bold);
-            title.ForeColor = Theme.Text;
-            title.AutoSize = true;
-            title.Location = new Point(72, 14);
-            title.BackColor = Color.White;
-            page.Controls.Add(title);
+            AddFixed(page, "安装完成", Theme.UiFont(24F, FontStyle.Bold), Theme.Text,
+                0, 80, ContentWidth, 34, ContentAlignment.MiddleCenter, false);
+            AddFixed(page, "TPMT 已成功安装到本机。", Theme.UiFont(10.5F), Theme.Secondary,
+                0, 120, ContentWidth, 20, ContentAlignment.MiddleCenter, false);
 
-            AddText(page, "TPMT 已成功安装到本机，可以从开始菜单或桌面快捷方式启动。",
-                Theme.UiFont(9.5F), Theme.Muted, 0, 76, 492);
-
-            ContentCard card = new ContentCard();
-            card.Location = new Point(0, 126);
-            card.Size = new Size(492, 148);
-            card.BackColor = Theme.Soft;
+            CardPanel card = new CardPanel();
+            card.Location = new Point((ContentWidth - 516) / 2, 158);
+            card.Size = new Size(516, 150);
             page.Controls.Add(card);
 
-            _lblFinishPath = AddText(card, "安装目录：" + AppInfo.DefaultInstallDir,
-                Theme.UiFont(8.8F), Theme.Text, 22, 18, 448);
-            _lblFinishService = AddText(card, "常驻代理服务：安装完成后显示状态",
-                Theme.UiFont(8.8F), Theme.Text, 22, 46, 448);
-            _lblFinishWarnings = AddText(card, "", Theme.UiFont(8.5F), Color.FromArgb(196, 112, 24), 22, 74, 448);
-            AddText(card, "提示：首次启动时，如选择未安装代理服务，TPMT 会再次询问。",
-                Theme.UiFont(8F), Theme.Muted, 22, 108, 448);
+            AddText(card, "安装位置", Theme.UiFont(9F), Theme.Secondary, 20, 14, 476);
+            _lblFinishPath = AddFixed(card, AppInfo.DefaultInstallDir, Theme.UiFont(9.5F, FontStyle.Bold),
+                Theme.Text, 20, 32, 476, 18, ContentAlignment.MiddleLeft, true);
 
-            _chkFinishLaunch = AddCheck(page, "立即启动 TPMT", 0, 298, true);
+            AddText(card, "常驻代理服务", Theme.UiFont(9F), Theme.Secondary, 20, 64, 476);
+            _lblFinishService = AddFixed(card, "安装完成后显示状态", Theme.UiFont(9.5F, FontStyle.Bold),
+                Theme.Text, 20, 82, 476, 18, ContentAlignment.MiddleLeft, true);
+
+            _lblFinishVersion = AddText(card, "版本 " + AppInfo.Version + " · MIT License",
+                Theme.UiFont(8.5F), Theme.Tertiary, 20, 118, 476);
+
+            CardPanel launchCard = new CardPanel();
+            launchCard.Location = new Point((ContentWidth - 516) / 2, 324);
+            launchCard.Size = new Size(516, 56);
+            page.Controls.Add(launchCard);
+
+            AddText(launchCard, "立即启动 TPMT", Theme.UiFont(10.5F, FontStyle.Bold), Theme.Text, 20, 18, 400);
+
+            _chkFinishLaunch = new ToggleSwitch();
             _chkFinishLaunch.Checked = true;
+            _chkFinishLaunch.Location = new Point(launchCard.Width - 20 - _chkFinishLaunch.Width, 14);
+            _chkFinishLaunch.AccessibleName = "立即启动 TPMT";
+            launchCard.Controls.Add(_chkFinishLaunch);
 
-            AddText(page, "你可以稍后在「设置 → 应用」或开始菜单中卸载 TPMT。",
-                Theme.UiFont(8.5F), Theme.Muted, 0, 334, 492);
+            _lblFinishWarnings = AddFixed(page, "", Theme.UiFont(9F), Theme.Warning,
+                0, 388, ContentWidth, 26, ContentAlignment.MiddleCenter, true);
+            _lblFinishWarnings.Visible = false;
 
-            LinkLabel homepage = new LinkLabel();
-            homepage.Text = "查看项目主页与使用文档";
-            homepage.Font = Theme.UiFont(8.5F);
-            homepage.LinkColor = Theme.Accent;
-            homepage.ActiveLinkColor = Theme.AccentHover;
-            homepage.AutoSize = true;
-            homepage.Location = new Point(0, 362);
-            homepage.LinkClicked += delegate
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(AppInfo.Homepage) { UseShellExecute = true });
-                }
-                catch
-                {
-                }
-            };
-            page.Controls.Add(homepage);
+            AddFixed(page, "你可以稍后在「设置 → 应用」或开始菜单中卸载 TPMT。",
+                Theme.UiFont(9F), Theme.Tertiary, 0, 418, ContentWidth, 18, ContentAlignment.MiddleCenter, false);
+
+            AddLink(page, "查看项目主页与使用文档", 0, 442, ContentWidth, true);
         }
 
         #endregion
@@ -479,62 +617,78 @@ namespace TpmtSetup
             }
             _sidebar.StepIndex = step;
             UpdateButtons();
-            if (step == 2 && _txtPath != null) _txtPath.Focus();
+
+            if (step == 0) _btnNext.Focus();
+            else if (step == 1) _chkLicense.Focus();
+            else if (step == 2) _txtPath.FocusInput();
+            else if (step == 3) _btnBack.Focus();
+            else if (step == 4) _btnNext.Focus();
         }
 
         private void UpdateButtons()
         {
+            _btnNext.Kind = ButtonKind.Primary;
+            _btnNext.Visible = true;
+            _btnNext.Enabled = true;
+            _btnBack.Visible = false;
+            _btnBack.Enabled = true;
+
             if (_step == 0)
             {
-                _btnBack.Visible = false;
-                _btnNext.Visible = true;
-                _btnNext.Enabled = true;
-                _btnNext.Text = "下一步";
-                _btnCancel.Visible = true;
-                _btnCancel.Text = "取消";
+                _btnNext.Text = "继续";
             }
             else if (_step == 1)
             {
+                _btnNext.Text = "继续";
                 _btnBack.Visible = true;
-                _btnNext.Visible = true;
-                _btnNext.Enabled = true;
-                _btnNext.Text = "下一步";
-                _btnCancel.Visible = true;
-                _btnCancel.Text = "取消";
+                _btnBack.Text = "返回";
             }
             else if (_step == 2)
             {
-                _btnBack.Visible = true;
-                _btnNext.Visible = true;
-                _btnNext.Enabled = true;
                 _btnNext.Text = "安装";
-                _btnCancel.Visible = true;
-                _btnCancel.Text = "取消";
+                _btnBack.Visible = true;
+                _btnBack.Text = "返回";
             }
             else if (_step == 3)
             {
-                _btnBack.Visible = false;
-                _btnNext.Visible = _failed;
-                _btnNext.Enabled = _failed;
-                _btnNext.Text = "重试";
-                _btnCancel.Visible = true;
-                _btnCancel.Enabled = !_failed;
-                _btnCancel.Text = _installing ? "取消安装" : "关闭";
+                if (_failed)
+                {
+                    _btnNext.Text = "重试";
+                    _btnBack.Visible = true;
+                    _btnBack.Text = "关闭";
+                }
+                else
+                {
+                    _btnNext.Visible = false;
+                    _btnBack.Visible = true;
+                    _btnBack.Text = _cancelRequested ? "正在取消…" : "取消安装";
+                    _btnBack.Enabled = !_cancelRequested;
+                }
             }
             else
             {
-                _btnBack.Visible = false;
-                _btnNext.Visible = true;
-                _btnNext.Enabled = true;
                 _btnNext.Text = "完成";
-                _btnCancel.Visible = false;
             }
+
+            AcceptButton = _btnNext.Visible && _btnNext.Enabled ? _btnNext : null;
         }
 
         private void OnBack()
         {
             if (_step == 1) Go(0);
             else if (_step == 2) Go(1);
+            else if (_step == 3)
+            {
+                if (_failed)
+                {
+                    _allowClose = true;
+                    Close();
+                }
+                else
+                {
+                    OnCancelInstall();
+                }
+            }
         }
 
         private void OnNext()
@@ -551,6 +705,7 @@ namespace TpmtSetup
                 {
                     MessageBox.Show(this, "请先阅读并同意 MIT 许可证条款。", AppInfo.ProductName,
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    _chkLicense.Focus();
                     return;
                 }
                 Go(2);
@@ -569,35 +724,24 @@ namespace TpmtSetup
             }
         }
 
-        private void OnCancel()
+        private void OnCancelInstall()
         {
-            if (_installing)
+            if (!_installing) return;
+            if (MessageBox.Show(this, "确定要取消安装吗？已释放的文件将被清理。", AppInfo.ProductName,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
-                if (MessageBox.Show(this, "确定要取消安装吗？已释放的文件将被清理。", AppInfo.ProductName,
-                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                {
-                    _cancelRequested = true;
-                    _lblStage.Text = "正在取消…";
-                    _btnCancel.Enabled = false;
-                }
                 return;
             }
 
-            if (_step == 4)
-            {
-                FinishAndClose();
-            }
-            else if (MessageBox.Show(this, "确定要退出安装程序吗？", AppInfo.ProductName,
-                         MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-            {
-                DialogResult = DialogResult.Cancel;
-                Close();
-            }
+            _cancelRequested = true;
+            if (_lblStage != null) _lblStage.Text = "正在取消…";
+            UpdateButtons();
         }
 
         private void FinishAndClose()
         {
             _launchAfter = _succeeded && _chkFinishLaunch != null && _chkFinishLaunch.Checked;
+            _allowClose = true;
             DialogResult = DialogResult.OK;
             Close();
         }
@@ -650,7 +794,7 @@ namespace TpmtSetup
 
             try
             {
-                _removePartialOnCancel = !Directory.Exists(dir) || Directory.GetFileSystemEntries(dir).Length == 0;
+                _removePartialOnCancel = !Directory.Exists(dir);
             }
             catch
             {
@@ -666,9 +810,13 @@ namespace TpmtSetup
             _cancelRequested = false;
             _failed = false;
             _succeeded = false;
+            _allowClose = false;
             _txtLog.Clear();
             _progress.Value = 0;
+            _lblPercent.Text = "0%";
             _lblStage.Text = "准备中…";
+            _lblStage.ForeColor = Theme.Secondary;
+            SetDetailsExpanded(false);
             Go(3);
             AppendLog("开始安装 " + AppInfo.ProductName + " " + AppInfo.Version);
             AppendLog("目标目录：" + dir);
@@ -690,9 +838,10 @@ namespace TpmtSetup
                 {
                     _installing = false;
                     _succeeded = true;
-                    _result = result;
                     _progress.Value = 100;
+                    _lblPercent.Text = "100%";
                     _lblStage.Text = "安装完成";
+                    _lblStage.ForeColor = Theme.Secondary;
                     AppendLog("安装完成，共 " + result.Files + " 个文件。");
                     foreach (string warning in result.Warnings) AppendLog("警告：" + warning);
                     PopulateFinish(result);
@@ -706,6 +855,7 @@ namespace TpmtSetup
                 {
                     _installing = false;
                     _cancelRequested = false;
+                    _allowClose = true;
                     AppendLog("安装已取消。");
                     try
                     {
@@ -731,7 +881,9 @@ namespace TpmtSetup
                     _installing = false;
                     _failed = true;
                     _lblStage.Text = "安装失败";
+                    _lblStage.ForeColor = Theme.Danger;
                     AppendLog("错误：" + ex.Message);
+                    SetDetailsExpanded(true);
                     UpdateButtons();
                     MessageBox.Show(this, "安装失败：\r\n" + ex.Message + "\r\n\r\n日志：\r\n" + _log.FilePath,
                         AppInfo.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -739,13 +891,12 @@ namespace TpmtSetup
             }
         }
 
-        private InstallResult _result;
-
         private void OnProgress(int percent, string message)
         {
             Ui(delegate
             {
                 _progress.Value = percent;
+                _lblPercent.Text = percent + "%";
                 _lblStage.Text = message;
                 AppendLog(message);
             });
@@ -753,14 +904,17 @@ namespace TpmtSetup
 
         private void PopulateFinish(InstallResult result)
         {
-            _lblFinishPath.Text = "安装目录：" + result.InstallDir;
+            _lblFinishPath.Text = result.InstallDir;
             bool serviceInstalled = ServiceHelper.Exists();
-            _lblFinishService.Text = "常驻代理服务：" + (serviceInstalled ? "已安装并运行" : "未安装（可稍后在设置中安装）");
+            _lblFinishService.Text = serviceInstalled ? "已安装并运行" : "未安装（可稍后在设置中安装）";
+            _lblFinishVersion.Text = "版本 " + AppInfo.Version + " · MIT License";
 
             if (result.Warnings.Count > 0)
             {
                 _lblFinishWarnings.Text = "注意：" + result.Warnings[0] +
-                                          (result.Warnings.Count > 1 ? "（另有 " + (result.Warnings.Count - 1) + " 条警告）" : "");
+                                          (result.Warnings.Count > 1
+                                              ? "（另有 " + (result.Warnings.Count - 1) + " 条警告）"
+                                              : "");
                 _lblFinishWarnings.Visible = true;
             }
             else
@@ -771,10 +925,24 @@ namespace TpmtSetup
             _chkFinishLaunch.Checked = _options.LaunchAfter;
         }
 
+        private void SetDetailsExpanded(bool expanded)
+        {
+            _logExpanded = expanded;
+            if (_logCard != null) _logCard.Visible = expanded;
+            if (_progressHint != null) _progressHint.Visible = !expanded;
+            if (_lnkDetails != null)
+            {
+                _lnkDetails.Text = expanded ? "\u25BE 隐藏详细信息" : "\u25B8 显示详细信息";
+                _lnkDetails.LinkArea = new LinkArea(0, _lnkDetails.Text.Length);
+            }
+        }
+
         private void AppendLog(string message)
         {
             if (_txtLog == null) return;
             _txtLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + message + "\r\n");
+            _txtLog.SelectionStart = _txtLog.TextLength;
+            _txtLog.ScrollToCaret();
         }
 
         private void Ui(Action action)
@@ -785,6 +953,24 @@ namespace TpmtSetup
         }
 
         #endregion
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape)
+            {
+                if (_installing)
+                {
+                    MessageBox.Show(this, "安装正在进行。请等待完成，或点击「取消安装」。", AppInfo.ProductName,
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    Close();
+                }
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
 
         public void SavePreview(string directory)
         {
@@ -800,10 +986,23 @@ namespace TpmtSetup
                 Go(i);
                 Application.DoEvents();
                 Refresh();
-                using (Bitmap bitmap = new Bitmap(ClientSize.Width, ClientSize.Height))
+                using (Bitmap bitmap = new Bitmap(Width, Height))
                 {
-                    DrawToBitmap(bitmap, new Rectangle(0, 0, ClientSize.Width, ClientSize.Height));
+                    DrawToBitmap(bitmap, new Rectangle(0, 0, Width, Height));
                     bitmap.Save(Path.Combine(directory, "step-" + i + ".png"), ImageFormat.Png);
+                }
+
+                if (i == 3)
+                {
+                    SetDetailsExpanded(true);
+                    Application.DoEvents();
+                    Refresh();
+                    using (Bitmap bitmap = new Bitmap(Width, Height))
+                    {
+                        DrawToBitmap(bitmap, new Rectangle(0, 0, Width, Height));
+                        bitmap.Save(Path.Combine(directory, "step-3-details.png"), ImageFormat.Png);
+                    }
+                    SetDetailsExpanded(false);
                 }
             }
 
@@ -820,6 +1019,16 @@ namespace TpmtSetup
                 return;
             }
 
+            if (!_succeeded && !_allowClose)
+            {
+                if (MessageBox.Show(this, "确定要退出安装程序吗？", AppInfo.ProductName,
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+            }
+
             if (_succeeded && _chkFinishLaunch != null) _launchAfter = _chkFinishLaunch.Checked;
 
             base.OnFormClosing(e);
@@ -831,7 +1040,11 @@ namespace TpmtSetup
                     string exe = Path.Combine(_options.InstallDir, AppInfo.MainExe);
                     if (File.Exists(exe))
                     {
-                        Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = _options.InstallDir, UseShellExecute = true });
+                        Process.Start(new ProcessStartInfo(exe)
+                        {
+                            WorkingDirectory = _options.InstallDir,
+                            UseShellExecute = true
+                        });
                     }
                 }
                 catch (Exception ex)

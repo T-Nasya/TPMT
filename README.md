@@ -54,6 +54,8 @@ TPMT 用与 NSudo 相同的方式复制系统高权限进程的访问令牌，�
 
 > 卸载程序是安装目录中的 `Uninstall.exe`，会停止并删除代理服务、快捷方式与注册信息；`--remove-data` 会同时删除运行日志与个人设置。
 
+![卸载程序](docs/images/uninstall.png)
+
 ## 功能
 
 | 身份 | 说明 |

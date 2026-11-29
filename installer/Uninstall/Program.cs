@@ -22,6 +22,7 @@ namespace TpmtSetup
         public bool Help;
         public string InstallDir;
         public string LogPath;
+        public string PreviewDir;
 
         public static UninstallCommandLine Parse(string[] args)
         {
@@ -64,6 +65,10 @@ namespace TpmtSetup
                 {
                     result.LogPath = arg.Substring(6).Trim('"');
                 }
+                else if (lower.StartsWith("--preview="))
+                {
+                    result.PreviewDir = arg.Substring(10).Trim('"');
+                }
             }
             return result;
         }
@@ -102,6 +107,17 @@ namespace TpmtSetup
             log.Write("TPMT 卸载程序 " + AppInfo.Version + " 启动");
             log.Write("命令行：" + string.Join(" ", args));
             log.Write("目标目录：" + installDir);
+
+            if (!string.IsNullOrEmpty(cli.PreviewDir))
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                using (UninstallForm form = new UninstallForm(installDir, log))
+                {
+                    form.SavePreview(cli.PreviewDir);
+                }
+                return 0;
+            }
 
             if (!cli.Test && !AppInfo.IsAdministrator())
             {
