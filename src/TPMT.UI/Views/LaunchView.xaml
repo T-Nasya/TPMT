@@ -1,0 +1,138 @@
+<UserControl x:Class="TPMT.UI.Views.LaunchView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent" FontFamily="{StaticResource UiFont}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="30,26,30,24">
+
+            <Grid>
+                <StackPanel>
+                    <TextBlock Text="提权启动" Style="{StaticResource PageTitle}"/>
+                    <TextBlock Style="{StaticResource PageSubtitle}"
+                               Text="复制更高权限进程的访问令牌，并以该身份创建新进程。"/>
+                </StackPanel>
+                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource Chip}" Padding="9,4">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE72E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                   Foreground="{StaticResource SecondaryLabel}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="EnvChip" Text="检测环境…" FontSize="11"
+                                   Foreground="{StaticResource SecondaryLabel}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 运行身份 -->
+            <Border Style="{StaticResource Card}" Margin="0,20,0,0" Padding="18">
+                <StackPanel>
+                    <TextBlock Text="运行身份" Style="{StaticResource SectionTitle}"/>
+                    <Border Background="{StaticResource FillBrush}" CornerRadius="8" Padding="2" Margin="0,12,0,0">
+                        <UniformGrid Columns="4" Height="30">
+                            <RadioButton x:Name="ModeTI" Style="{StaticResource SegmentButton}" Content="TrustedInstaller"
+                                         IsChecked="True" Checked="Mode_Checked"/>
+                            <RadioButton x:Name="ModeSystem" Style="{StaticResource SegmentButton}" Content="SYSTEM"
+                                         Checked="Mode_Checked"/>
+                            <RadioButton x:Name="ModeAdmin" Style="{StaticResource SegmentButton}" Content="管理员"
+                                         Checked="Mode_Checked"/>
+                            <RadioButton x:Name="ModeFull" Style="{StaticResource SegmentButton}" Content="完全态"
+                                         Checked="Mode_Checked"/>
+
+                        </UniformGrid>
+                    </Border>
+                    <TextBlock x:Name="ModeHint" FontSize="11.5" Foreground="{StaticResource SecondaryLabel}"
+                               TextWrapping="Wrap" Margin="2,10,2,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 完全态安全说明 -->
+            <Border x:Name="FullNotice" Visibility="Collapsed" Margin="0,12,0,0" CornerRadius="12"
+                    Background="#FFF2F1" BorderBrush="#FFD5D2" BorderThickness="1" Padding="16">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                   Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="完全态：整机最高权限" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource SecondaryLabel}" Margin="0,8,0,0"
+                               Text="将按 NtCreateToken 方式创建拥有本机全部身份（SYSTEM、Administrators、Users、Authenticated Users、Everyone、INTERACTIVE、TrustedInstaller、System 完整性）与全部特权的令牌，仅用于打开 cmd.exe。该窗口可读写任意系统文件、加载驱动、修改服务与内核对象，等同于整台计算机的控制权。请仅在完全信任本机环境且确需时使用，完成后立即关闭 cmd。"/>
+                    <CheckBox x:Name="FullConfirm" Style="{StaticResource PermissionCheck}" Margin="0,12,0,0"
+                              Checked="FullConfirm_Changed" Unchecked="FullConfirm_Changed">
+                        <TextBlock Text="我已阅读并理解上述风险，仅在本机使用" FontSize="12" Foreground="{StaticResource LabelBrush}"/>
+                    </CheckBox>
+                </StackPanel>
+            </Border>
+
+            <!-- 程序 -->
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0" Padding="18">
+                <StackPanel>
+                    <TextBlock Text="程序" Style="{StaticResource SectionTitle}"/>
+
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="88"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="程序" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                        <TextBox x:Name="ProgramBox" Grid.Column="1" Style="{StaticResource InputBox}"
+                                 ToolTip="例如 C:\Windows\System32\cmd.exe"/>
+                        <Button x:Name="BrowseButton" Grid.Column="2" Content="浏览…" Style="{StaticResource SecondaryButton}"
+                                Margin="8,0,0,0" Click="Browse_Click"/>
+                    </Grid>
+
+                    <StackPanel x:Name="QuickPanel" Orientation="Horizontal" Margin="0,14,0,0">
+                        <TextBlock Text="常用" FontSize="11" Foreground="{StaticResource TertiaryLabel}"
+                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <Button Content="命令提示符" Style="{StaticResource PillButton}" Tag="cmd.exe" Click="Quick_Click" Margin="0,0,6,0"/>
+                        <Button Content="记事本" Style="{StaticResource PillButton}" Tag="notepad.exe" Click="Quick_Click" Margin="0,0,6,0"/>
+                        <Button Content="注册表" Style="{StaticResource PillButton}" Tag="regedit.exe" Click="Quick_Click" Margin="0,0,6,0"/>
+                        <Button Content="资源管理器" Style="{StaticResource PillButton}" Tag="explorer.exe" Click="Quick_Click" Margin="0,0,6,0"/>
+                        <Button Content="权限诊断" Style="{StaticResource PillButton}" Tag="secpol.msc" Click="Quick_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 启动 -->
+            <Grid Margin="0,16,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock x:Name="LaunchStatus" FontSize="11.5" Foreground="{StaticResource TertiaryLabel}"
+                               VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <Button x:Name="LaunchButton" Content="启动" Style="{StaticResource PrimaryButton}"
+                            MinWidth="98" Click="Launch_Click"/>
+                </StackPanel>
+            </Grid>
+
+            <ProgressBar x:Name="BusyBar" Style="{StaticResource ThinProgress}" IsIndeterminate="True"
+                         Visibility="Collapsed" Margin="0,12,0,0"/>
+
+            <!-- 结果 -->
+            <Border x:Name="ResultCard" Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed" Padding="16">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ResultIcon" Text="&#xE73E;" FontFamily="{StaticResource IconFont}"
+                               FontSize="17" Foreground="{StaticResource SuccessBrush}" VerticalAlignment="Top"
+                               Margin="0,1,10,0"/>
+                    <StackPanel Grid.Column="1">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ResultTitle" Text="进程已启动" FontSize="13" FontWeight="SemiBold"
+                                       VerticalAlignment="Center"/>
+                            <Border x:Name="ResultPidChip" Style="{StaticResource Chip}" Margin="8,0,0,0" Padding="6,1">
+                                <TextBlock x:Name="ResultPid" Text="PID" FontSize="10.5"
+                                           Foreground="{StaticResource SecondaryLabel}"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="ResultDetail" FontSize="12" Foreground="{StaticResource SecondaryLabel}"
+                                   TextWrapping="Wrap" Margin="0,5,0,0"/>
+                        <TextBlock x:Name="ResultCommand" FontFamily="{StaticResource MonoFont}" FontSize="10.5"
+                                   Foreground="{StaticResource TertiaryLabel}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

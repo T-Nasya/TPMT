@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>TPMT.UI</RootNamespace>
+    <AssemblyName>TPMT</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\tpmt.ico</ApplicationIcon>
+    <PublishSingleFile>false</PublishSingleFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TPMT.Core\TPMT.Core.csproj" />
+    <ProjectReference Include="..\TPMT.Broker\TPMT.Broker.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\tpmt.ico" />
+    <Resource Include="Assets\tpmt-256.png" />
+  </ItemGroup>
+  <Target Name="CopyBrokerOutput" AfterTargets="Build">
+    <ItemGroup>
+      <BrokerFiles Include="$(MSBuildProjectDirectory)\..\TPMT.Broker\bin\$(Configuration)\net8.0-windows\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BrokerFiles)" DestinationFolder="$(OutDir)broker\%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
